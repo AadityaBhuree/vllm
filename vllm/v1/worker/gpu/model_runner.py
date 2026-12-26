@@ -1506,9 +1506,20 @@ class GPUModelRunner(LoRAModelRunnerMixin):
             )
 
         draft_tokens = scheduler_output.scheduled_spec_decode_tokens
+        req_id_to_index = self.req_states.req_id_to_index
+        num_computed_prefill_tokens = self.req_states.num_computed_prefill_tokens
+        prefill_len = self.req_states.prefill_len.np
+        is_prefilling = {
+            r: bool(num_computed_prefill_tokens[idx] < prefill_len[idx])
+            for r in num_tokens_per_req
+            for idx in (req_id_to_index[r],)
+        }
         # batch_idx -> req_id
         req_ids = sort_batch_req_ids(
-            num_tokens_per_req, draft_tokens, self.decode_query_len
+            num_tokens_per_req,
+            draft_tokens,
+            self.decode_query_len,
+            is_prefilling,
         )
 
         numtoks_iter = map(num_tokens_per_req.__getitem__, req_ids)
@@ -2832,11 +2843,15 @@ def sort_batch_req_ids(
     num_tokens_per_req: dict[str, int],
     draft_tokens: dict[str, list[int]],
     decode_query_len: int,
+    is_prefilling: dict[str, bool] | None = None,
 ) -> list[str]:
-    # Order verification/decode -> short_extend -> prefill;
-    # split_decodes_and_prefills relies on decode-like requests leading.
+    # Order verification/decode -> prefill; split_decodes_and_prefills relies
+    # on decode requests leading so a prefill whose length happens to equal
+    # decode_query_len (1 + num_speculative_tokens) cannot precede a decode
+    # running without draft tokens.
     key = lambda r: (
         not draft_tokens.get(r),
+        bool(is_prefilling.get(r)) if is_prefilling is not None else False,
         (num := num_tokens_per_req[r]) != decode_query_len,
         num,
     )

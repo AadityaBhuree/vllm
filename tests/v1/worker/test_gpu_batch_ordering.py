@@ -216,6 +216,25 @@ def test_sort_batch_req_ids_spec_decode():
     assert sort_batch_req_ids(num_tokens_per_req, {}, 2) == ["d1", "d2", "tail", "p1"]
 
 
+def test_sort_batch_req_ids_decode_without_draft_precedes_matching_len_prefill():
+    # With decode_query_len == 5 (num_speculative_tokens == 4), a new 5-token
+    # prompt must not sort ahead of a running 1-token decode without drafts.
+    num_tokens_per_req = {"prefill_5": 5, "decode_1": 1, "draft_5": 5, "prefill_9": 9}
+    draft_tokens = {"draft_5": [10, 11, 12, 13]}
+    is_prefilling = {
+        "prefill_5": True,
+        "decode_1": False,
+        "draft_5": False,
+        "prefill_9": True,
+    }
+    assert sort_batch_req_ids(num_tokens_per_req, draft_tokens, 5, is_prefilling) == [
+        "draft_5",
+        "decode_1",
+        "prefill_5",
+        "prefill_9",
+    ]
+
+
 def test_spec_decodes_lead_short_prefill_tail():
     # With the fixed ordering, split_decodes_and_prefills classifies the
     # uniform 2-token decodes as decodes even when a 1-token prefill tail is
